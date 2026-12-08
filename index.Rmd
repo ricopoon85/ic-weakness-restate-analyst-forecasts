@@ -15,6 +15,16 @@ knitr::opts_chunk$set(echo = FALSE)
 library(knitr)
 ```
 
+```{=html}
+<style>
+@media screen {
+  body {
+    zoom: 0.33;
+  }
+}
+</style>
+```
+
 # Introduction
 
 Credible financial statements rely on healthy internal controls and reliable reporting. Under SOX Section 404, control failures can result in material weaknesses, while material errors in prior filings require financial restatements. This raises the problem that whether observed reporting flaws reflect deliberate earnings management or unintentional accounting errors, and how they complicate earnings expectations.
