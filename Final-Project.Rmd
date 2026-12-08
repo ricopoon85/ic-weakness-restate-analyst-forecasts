@@ -1414,16 +1414,16 @@ Nonetheless, several limitations in our study raise caution, such as missing dat
 
 # References
 
-Bartov, E., Gul, F. A., \& Tsui, J. S. L. (2000). Discretionary-accruals models and audit qualifications. *Journal of Accounting and Economics*, *30*(3), 421--452. \href{https://doi.org/10.1016/S0165-4101(01)00015-5}{\uline{https://doi.org/10.1016/S0165-4101(01)00015-5}}
+Bartov, E., Gul, F. A., \& Tsui, J. S. L. (2000). Discretionary-accruals models and audit qualifications. *Journal of Accounting and Economics*, *30*(3), 421--452. [https://doi.org/10.1016/S0165-4101(01)00015-5](https://doi.org/10.1016/S0165-4101(01)00015-5){target="_blank" rel="noopener noreferrer"}
 
-Islam, M. (2015, March 24). Total accruals & discretionary accruals. *LinkedIn*.\newline \href{https://www.linkedin.com/pulse/total-accruals-discretionary-muhib-islam}{\uline{https://www.linkedin.com/pulse/total-accruals-discretionary-muhib-islam}}
+Islam, M. (2015, March 24). Total accruals & discretionary accruals. *LinkedIn*.\newline [https://www.linkedin.com/pulse/total-accruals-discretionary-muhib-islam](https://www.linkedin.com/pulse/total-accruals-discretionary-muhib-islam){target="_blank" rel="noopener noreferrer"}
 
-Kenton, W. (2026, April 11). *Understanding internal controls: Essentials and their importance*. Investopedia. \href{https://www.investopedia.com/terms/i/internalcontrols.asp}{\uline{https://www.investopedia.com/terms/i/internalcontrols.asp}}
+Kenton, W. (2026, April 11). *Understanding internal controls: Essentials and their importance*. Investopedia. [https://www.investopedia.com/terms/i/internalcontrols.asp](https://www.investopedia.com/terms/i/internalcontrols.asp){target="_blank" rel="noopener noreferrer"}
 
-Kim, S., \& Na, H. (2020). Earnings information, arbitrage constraints, and the forecast dispersion anomaly. *Finance Research Letters*, *35*, Article 101311. \href{https://doi.org/10.1016/j.frl.2019.101311}{\uline{https://doi.org/10.1016/j.frl.2019.101311}}
+Kim, S., \& Na, H. (2020). Earnings information, arbitrage constraints, and the forecast dispersion anomaly. *Finance Research Letters*, *35*, Article 101311. [https://doi.org/10.1016/j.frl.2019.101311](https://doi.org/10.1016/j.frl.2019.101311){target="_blank" rel="noopener noreferrer"}
 
-Liberto, D. (2026, May 19). *Financial restatements: What they are and why they matter*. Investopedia. \href{https://www.investopedia.com/terms/r/restatement.asp}{\uline{https://www.investopedia.com/terms/r/restatement.asp}}
+Liberto, D. (2026, May 19). *Financial restatements: What they are and why they matter*. Investopedia. [https://www.investopedia.com/terms/r/restatement.asp](https://www.investopedia.com/terms/r/restatement.asp){target="_blank" rel="noopener noreferrer"}
 
-The Investopedia Team. (2026a, September 5). *Earnings management: Balancing financial reporting and investor trust*. Investopedia. \href{https://www.investopedia.com/ask/answers/191.asp}{\uline{https://www.investopedia.com/ask/answers/191.asp}}
+The Investopedia Team. (2026a, September 5). *Earnings management: Balancing financial reporting and investor trust*. Investopedia. [https://www.investopedia.com/ask/answers/191.asp](https://www.investopedia.com/ask/answers/191.asp){target="_blank" rel="noopener noreferrer"}
 
-The Investopedia Team. (2026b, October 8). *Material weakness in finance: Impact, examples & investor confidence*. Investopedia. \href{https://www.investopedia.com/terms/m/materialweakness.asp}{\uline{https://www.investopedia.com/terms/m/materialweakness.asp}}
+The Investopedia Team. (2026b, October 8). *Material weakness in finance: Impact, examples & investor confidence*. Investopedia. [https://www.investopedia.com/terms/m/materialweakness.asp](https://www.investopedia.com/terms/m/materialweakness.asp){target="_blank" rel="noopener noreferrer"}
