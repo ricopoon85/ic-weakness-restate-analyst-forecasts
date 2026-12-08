@@ -19,7 +19,7 @@ Material weaknesses are associated with larger absolute accruals, forecast optim
 
 ## Files
 
-- [`Final-Project.pdf`](Final-Project.pdf): Full written report.
-- [`Final_Project.Rmd`](Final_Project.Rmd): Full report source.
-- [`index.html`](index.html): HTML poster and GitHub Pages landing page.
-- [`index.Rmd`](indxe.Rmd): Poster source.
+- <a href="Final-Project.pdf" target="_blank" rel="noopener noreferrer">Final-Project.pdf</a>: Full written report.
+- <a href="Final-Project.Rmd" target="_blank" rel="noopener noreferrer">Final-Project.Rmd</a>: Full report source.
+- <a href="index.html" target="_blank" rel="noopener noreferrer">index.html</a>: HTML poster and GitHub Pages landing page.
+- <a href="index.Rmd" target="_blank" rel="noopener noreferrer">index.Rmd</a>: Poster source.
