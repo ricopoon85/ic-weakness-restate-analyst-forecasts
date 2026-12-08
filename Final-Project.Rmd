@@ -1,0 +1,1429 @@
+---
+title: 'Internal control weaknesses, restatements, and analyst forecasts'
+subtitle: 'ACCT3112 -- Final Project'
+author: 'Poon Wing Lok'
+date: '2026-11-25'
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(knitr)
+library(kableExtra)
+library(RPostgres)
+library(DBI)
+library(dbplyr)
+library(readr)
+library(purrr)
+library(scales)
+library(fixest)
+library(lubridate)
+```
+
+# 1. Introduction
+
+Maintaining robust financial performance is an important task for every company, but the credibility of that performance depends heavily on the integrity of the company's financial reporting. This is why companies need an independent audit: external auditors review their financial statements to determine whether they fairly present the company's financial position to decision-makers.
+
+Auditors review not only numerical data but also internal controls of the firm. This is mandated by the Sarbanes-Oxley Act of 2002 (SOX), enacted following major accounting scandals during the early 2000s in the US to safeguard investors from fraudulent accounting and unreliable financial statements (Kenton, 2026).
+
+Under SOX Section 404, auditors must evaluate the effectiveness of internal controls. When controls fail in design or operation, material weaknesses can arise, meaning there is a reasonable possibility that significant misstatements will not be prevented or detected on a timely basis, which can damage investor trust. Auditors must report them to the audit committee for corrective action (The Investopedia Team, 2026b).
+
+When such control failures allow mistakes to carry over from previous statements undetected, the Financial Accounting Standards Board (FASB) requires the company to issue a restatement, if the mistake is material enough to impact user decision-making. This ensures that the statements reflect the firm's true financial condition (Liberto, 2026).
+
+However, while material weaknesses and restatements reveal flaws in financial reporting, they raise a critical question: Do these flaws signify deliberate manipulation or merely unintentional errors? To be specific, weak internal controls may create opportunities for earnings management, where managers alter earnings figures with accounting techniques to produce favorable and attractive statements (The Investopedia Team, 2026a).
+
+This study uses a sample between fiscal years (FY) 2010 and 2025 to investigate whether firms with material weaknesses, or those that restate their financial statements, engage in higher levels of earnings management. Furthermore, since manipulated financial results hinder a firm's true economic performance, this study also examines whether analysts face greater difficulty forecasting the earnings of these firms.
+
+---
+
+# 2. Datasets and R usage
+
+For this study, we extract the following raw datasets through WRDS using R:
+
+```{r, echo=FALSE, eval=FALSE}
+wrds <-
+  dbConnect(
+    Postgres(),
+    host = 'wrds-pgdata.wharton.upenn.edu',
+    port = 9737,
+    sslmode = 'require',
+    dbname = 'wrds',
+    user = '',
+    password = ''
+  )
+```
+
+**Across the whole study**
+
+- **Compustat:** Annual fundamental financial statement data for US public firms across FY 2009--2025 (with 2009 strictly used for 2010 lagged values), containing various identifiers and raw balance sheet, income statement, and cash flow fields.
+
+```{r, echo=FALSE, eval=FALSE}
+comp_raw <- wrds %>%
+  tbl(in_schema('comp', 'funda')) %>%
+  filter(
+    fyear >= 2009, fyear <= 2025,
+    indfmt == 'INDL', datafmt == 'STD', consol == 'C', popsrc == 'D'
+  ) %>%
+  select(
+    gvkey, cik, cusip, datadate, fyear, sich, at,
+    act, che, lct, dlc, txp, dp, oiadp,
+    sale, rect, ppegt, ppent,
+    ib, ibc, oancf, xidoc, lt, dltt, csho, prcc_f
+  ) %>%
+  arrange(gvkey, fyear) %>%
+  collect()
+
+write_csv(comp_raw, 'comp_raw.csv')
+```
+
+- **Audit Analytics -- SOX 404 Internal Controls (Feed 11):** Internal control records with fiscal year-end dates in 2009--2025, which include filing / signature dates, auditor details, and control effectiveness / material weakness information.
+
+```{r, echo=FALSE, eval=FALSE}
+sox404_raw <- wrds %>%
+  tbl(in_schema('audit', 'feed11_sox_404_internal_controls')) %>%
+  filter(
+    year(fye_ic_op) >= 2009,
+    year(fye_ic_op) <= 2025
+  ) %>%
+  select(
+    company_fkey, file_date, fye_ic_op, sig_date_ic_op,
+    auditor_fkey, auditor_agrees,
+    ic_op_fkey, ic_op_type,
+    combined_ic_op, ic_is_effective, count_weak
+  ) %>%
+  collect()
+
+write_csv(sox404_raw, 'sox404_raw.csv')
+```
+
+- **Audit Analytics -- Financial Restatements (Feed 39):** Restatement records spanning 2009--2025, with firm and notification keys, filing and restated period dates, restatement type, and cause / severity indicators.
+
+```{r, echo=FALSE, eval=FALSE}
+restate_raw <- wrds %>%
+  tbl(in_schema('audit', 'feed39_financial_restatements')) %>%
+  filter(
+    year(res_begin_date) <= 2025,
+    year(res_end_date)   >= 2009
+  ) %>%
+  select(
+    company_fkey, file_date, res_begin_date, res_end_date,
+    restatement_notification_key,
+    restatement_type_fkey, restatement_type,
+    res_accounting, res_fraud, res_clerical_errors,
+    res_adverse, res_improves
+  ) %>%
+  collect()
+
+write_csv(restate_raw, 'restate_raw.csv')
+```
+
+**Added in second half of study**
+
+- **I/B/E/S Summary Statistics**: Annual EPS forecast summary records during statistical period 2010--2026 (aligned to Compustat FY 2010--2025), including security fields and consensus / actual EPS items.
+
+```{r, echo=FALSE, eval=FALSE}
+ibes_raw <- wrds %>%
+  tbl(in_schema('ibes', 'statsum_epsus')) %>%
+  filter(
+    measure == 'EPS',
+    fpi == '1',
+    year(statpers) >= 2010,
+    year(statpers) <= 2026
+  ) %>%
+  select(
+    ticker, cusip, fpedats, statpers,
+    numest, meanest, medest, stdev, actual
+  ) %>%
+  collect()
+
+write_csv(ibes_raw, 'ibes_raw.csv')
+```
+
+- **CRSP Monthly Stock File:** Monthly equity records for 2009--2025, organized by security identifier, date, and monthly trading / market fields.
+
+```{r, echo=FALSE, eval=FALSE}
+msf_raw <- wrds %>%
+  tbl(in_schema('crsp', 'msf')) %>%
+  filter(
+    year(date) >= 2009,
+    year(date) <= 2025
+  ) %>%
+  select(permno, date, prc, ret, shrout) %>%
+  collect()
+
+write_csv(msf_raw, 'msf_raw.csv')
+```
+
+- **CRSP / Compustat Merged Link Table:** Linking records filtered to standard primary and secondary security links, which contain firm and security identifiers and link date bounds.
+
+```{r, echo=FALSE, eval=FALSE}
+ccm_link <- wrds %>%
+  tbl(in_schema('crsp', 'ccmxpf_linktable')) %>%
+  filter(
+    linktype %in% c('LC', 'LU'),
+    linkprim %in% c('P', 'C')
+  ) %>%
+  select(gvkey, lpermno, linkdt, linkenddt) %>%
+  collect()
+
+write_csv(ccm_link, 'ccm_link.csv')
+```
+
+```{r, echo=FALSE, eval=FALSE}
+dbDisconnect(wrds)
+```
+
+R is also used throughout the study to build the analytical dataset, run the empirical models, and format the report outputs:
+
+- **Data cleaning, merging, and winsorization:** Aligning fiscal years, linking datasets, filtering industry-year rows ($\ge 10$ observations), and winsorizing continuous accrual and forecast variables at the 1st and 99th percentiles.
+
+- **Variable construction:** Computing balance-sheet total accruals, discretionary accruals, forecast error (OVER), and forecast dispersion (DISP).
+
+- **Econometric estimation:** Running OLS regressions to estimate non-discretionary accruals under the Modified Jones model, and estimating multivariable fixed-effect regressions with firm-clustered standard errors to test how material weaknesses and restatements relate to discretionary accruals and analyst forecast outcomes.
+
+- **Table generation**: Producing the summary and regression tables presented in the report.
+
+---
+
+# 3. Question 1: Do firms with material weaknesses / financial restatements engage in greater earnings management?
+
+## 3.1 Explanation
+
+To find out the relationship between material weaknesses, restatements and earnings management, an objective metric is required to evaluate the level of earnings management. This study uses discretionary accruals, the most widely accepted benchmark in this field.
+
+A company's earnings can be divided into cash flow from operations and total accruals, where the latter often consist of management's judgments and estimates of cash flows:
+
+$$\text{Earnings} = \text{Cash flow from operations} + \text{Total accruals}$$
+
+Total accruals contain discretionary and non-discretionary components:
+
+$$\text{Total accruals (TA)} = \text{Discretionary accruals (DA)} + \text{Non-discretionary accruals (NDA)}$$
+
+NDA represents the normal accounting adjustments driven by the company's operations, while DA captures the subjective estimates by management, which are prone to manipulation due to the flexibility permitted by accounting standards (Islam, 2015).
+
+There are various established models to estimate DA, such as the DeAngelo and Healy models. For this study, we adopt the Modified Jones model; compared to the Standard Jones model, it reduces measurement error associated with discretionary revenue recognition (Bartov et al., 2000).
+
+---
+
+## 3.2 Data cleaning and merging
+
+```{r, echo=FALSE}
+comp_raw    <- read_csv('comp_raw.csv', show_col_types = FALSE)
+sox404_raw  <- read_csv('sox404_raw.csv', show_col_types = FALSE)
+restate_raw <- read_csv('restate_raw.csv', show_col_types = FALSE)
+```
+
+We first consolidate multiple SOX 404 disclosures into a single observation per firm-year by the 10-digit CIK identifier and align fiscal year-end dates with Compustat's FY convention (year-ends between January and May are matched to the previous calendar year). Each firm-year observation records a binary indicator (1 or 0) for the presence of a material weakness based on internal control effectiveness, along with the number of material weaknesses reported in that FY.
+
+```{r, echo=FALSE}
+sox404_fy <- sox404_raw %>%
+  mutate(
+    cik   = str_pad(company_fkey, width = 10, side = 'left', pad = '0'),
+    fyear = if_else(month(fye_ic_op) <= 5,
+                    year(fye_ic_op) - 1, year(fye_ic_op))
+  ) %>%
+  filter(!is.na(cik), !is.na(fyear)) %>%
+  group_by(cik, fyear) %>%
+  summarize(
+    mw         = as.integer(any(ic_is_effective == 'N', na.rm = TRUE)),
+    n_mw       = if_else(all(is.na(count_weak)),
+                         NA, max(count_weak, na.rm = TRUE)),
+    n_sox_rows = n(),
+    .groups    = 'drop'
+  )
+```
+
+Then, we merge the cleaned SOX 404 dataset into our Compustat records by CIK and FY. Firm-years without a matched SOX 404 record are assigned zeros for both the material weakness indicator and count, following standard archival convention that treats non-disclosing or exempt firm-years as having no reported material weakness.
+
+```{r, echo=FALSE}
+comp_keyed <- comp_raw %>%
+  mutate(
+    gvkey = str_pad(gvkey, width = 6, side = 'left', pad = '0'),
+    cik   = str_pad(cik, width = 10, side = 'left', pad = '0')
+  )
+
+panel_sox <- comp_keyed %>%
+  left_join(
+    sox404_fy %>% select(-n_sox_rows),
+    by = c('cik', 'fyear'),
+    relationship = 'many-to-one'
+  ) %>%
+  mutate(
+    mw   = replace_na(mw, 0),
+    n_mw = replace_na(n_mw, 0)
+  )
+```
+
+For restatements, we check whether a firm's fiscal period-end date falls inside a restated period in the Financial Restatements dataset. If yes, we mark that firm-year as restated, group the matches by firm and FY, and count the number of restatements for each firm-year.
+
+```{r, echo=FALSE}
+firm_fy_dates <- panel_sox %>%
+  filter(!is.na(cik), !is.na(datadate)) %>%
+  distinct(cik, fyear, datadate)
+
+restate_fy <- restate_raw %>%
+  mutate(
+    cik = str_pad(company_fkey, width = 10, side = 'left', pad = '0')
+    ) %>%
+  inner_join(firm_fy_dates, by = 'cik', relationship = 'many-to-many') %>%
+  filter(datadate >= res_begin_date, datadate <= res_end_date) %>%
+  group_by(cik, fyear) %>%
+  summarize(
+    restate   = 1,
+    n_restate = n_distinct(file_date, res_begin_date, res_end_date),
+    .groups   = 'drop'
+  )
+```
+
+Finally, we merge the results into our current Compustat panel and assign zeros to unmatched firm-years, following the same approach for material weaknesses.
+
+```{r, echo=FALSE}
+panel_merged <- panel_sox %>%
+  left_join(
+    restate_fy,
+    by = c('cik', 'fyear'),
+    relationship = 'many-to-one'
+  ) %>%
+  mutate(
+    restate   = replace_na(restate, 0),
+    n_restate = replace_na(n_restate, 0)
+  )
+```
+
+---
+
+## 3.3 Regression with Modified Jones model
+
+As mentioned above, we adopt the Modified Jones model to estimate discretionary accruals for each firm-year, following the approach derived from research by Bartov et al. (2001).
+
+We first obtain total accruals using the Compustat records, but instead of the aforementioned shortcut ($\text{Earnings} - \text{Cash flow from operations}$), we use the widely-adopted balance-sheet approach. The formula is given by:
+
+$$\text{TA}_{t} = \Delta\text{CA}_{t} - \Delta\text{Cash}_{t} - \Delta\text{CL}_{t} + \Delta\text{DCL}_{t} - \text{DEP}_{t}$$
+
+where in year $t$:
+
+```{r, echo=FALSE}
+var_tbl <- tribble(
+  ~Variable, ~Definition,
+  '$\\text{TA}_{t}$', 'Total accruals',
+  '$\\Delta\\text{CA}_{t}$', 'Change in current assets',
+  '$\\Delta\\text{Cash}_{t}$', 'Change in cash and cash equivalents',
+  '$\\Delta\\text{CL}_{t}$', 'Change in current liabilities',
+  '$\\Delta\\text{DCL}_{t}$', 'Change in debt included in current liabilities',
+  '$\\text{DEP}_{t}$', 'Depreciation and amortization expense'
+)
+
+var_tbl %>%
+  kable(
+    format = 'latex',
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = ''
+  ) %>%
+  kable_styling(latex_options = 'HOLD_position')
+```
+
+**Note:** 'Change' means the difference in year $t$ compared to year $t - 1$.
+
+```{r, echo=FALSE}
+panel_ta <- panel_merged %>%
+  arrange(gvkey, fyear, datadate) %>%
+  group_by(gvkey) %>%
+  mutate(
+    is_consec_yr = (fyear == lag(fyear) + 1),
+    d_act        = if_else(is_consec_yr, act - lag(act), NA),
+    d_che        = if_else(is_consec_yr, che - lag(che), NA),
+    d_lct        = if_else(is_consec_yr, lct - lag(lct), NA),
+    d_dlc        = if_else(is_consec_yr, dlc - lag(dlc), NA),
+    ta           = d_act - d_che - d_lct + d_dlc - dp,
+    
+    at_lag       = if_else(is_consec_yr, lag(at), NA),
+    ta_scaled    = if_else(!is.na(at_lag) & at_lag > 0, ta / at_lag, NA)
+  ) %>%
+  ungroup()
+```
+
+Then, we set up the regression formula as the following, to find the non-discretionary component in total accruals:
+
+$$ \text{NDA}_{t} = \alpha_{1}(\frac{1}{\text{A}_{t-1}}) + \alpha_{2}(\frac{\Delta\text{Rev}_{t} - \Delta\text{AR}_{t}}{\text{A}_{t-1}}) + \alpha_{3}(\frac{\Delta\text{PPE}_{t}}{\text{A}_{t-1}})$$
+
+where in year $t$:
+
+```{r, echo=FALSE}
+var_tbl2 <- tribble(
+  ~Variable, ~Definition,
+  '$\\text{NDA}_{t}$', 'Estimated non-discretionary accruals',
+  '$\\alpha_{1}$, $\\alpha_{2}$, $\\alpha_{3}$', 'Regression parameters',
+  '$\\text{A}_{t-1}$', 'Lagged total assets',
+  '$\\Delta\\text{Rev}_{t}$', 'Change in revenues',
+  '$\\Delta\\text{AR}_{t}$', 'Change in net receivables',
+  '$\\Delta\\text{PPE}_{t}$', 'Change in gross property, plant, and equipment'
+)
+
+var_tbl2 %>%
+  kable(
+    format = 'latex',
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = ''
+  ) %>%
+  kable_styling(latex_options = 'HOLD_position')
+```
+
+**Note:**
+
+- 'Lagged' refers to the value in year $t - 1$.
+- 'Change' means the difference in year $t$ compared to year $t - 1$.
+
+We also prepare two-digit SIC industry codes extracted from historical Compustat SIC so that we can group observations by industry and fiscal year when estimating the regression parameters, as well as include fixed effects in later analyses.
+
+```{r, echo=FALSE}
+panel_mj <- panel_ta %>%
+  arrange(gvkey, fyear, datadate) %>%
+  group_by(gvkey) %>%
+  mutate(
+    is_consec_yr      = (fyear == lag(fyear) + 1),
+    d_rev             = if_else(is_consec_yr, sale - lag(sale), NA),
+    d_rec             = if_else(is_consec_yr, rect - lag(rect), NA),
+    
+    at_lag_inv        = if_else(!is.na(at_lag) & at_lag > 0, 1 / at_lag, NA),
+    d_cash_rev_scaled = if_else(!is.na(at_lag) & at_lag > 0, (d_rev - d_rec) / at_lag, NA),
+    ppe_scaled        = if_else(!is.na(at_lag) & at_lag > 0, ppegt / at_lag, NA)
+  ) %>%
+  ungroup() %>%
+  filter(fyear >= 2010, fyear <= 2025) %>%
+  mutate(
+    sic2 = if_else(!is.na(sich), substr(as.character(sich), 1, 2), NA)
+  )
+```
+
+Now we estimate the regression parameters and NDA based on the Modified Jones model using ordinary least squares (OLS) regression and separated by the 2-digit SIC industry, recognizing that accrual behavior and operating cycles differ across industries.
+
+Following standard empirical convention, we require each 2-digit SIC industry-year group to have at least 10 valid firm-year observations to ensure sufficient degrees of freedom and prevent small-sample outliers from distorting the estimated industry parameters. After that, signed DA is obtained by:
+
+$$\text{DA}_{t} = \frac{\text{TA}_{t}}{\text{A}_{t-1}} - \text{NDA}_{t}$$
+
+where in year $t$:
+
+```{r, echo=FALSE}
+var_tbl3 <- tribble(
+  ~Variable, ~Definition,
+  '$\\text{DA}_{t}$', 'Signed discretionary accruals',
+  '$\\text{TA}_{t}$', 'Total accruals',
+  '$\\text{A}_{t-1}$', 'Lagged total assets',
+  '$\\text{NDA}_{t}$', 'Estimated non-discretionary accruals'
+)
+
+var_tbl3 %>%
+  kable(
+    format = 'latex',
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = ''
+  ) %>%
+  kable_styling(latex_options = 'HOLD_position')
+```
+
+**Note:** 'Lagged' refers to the value in year $t - 1$.
+
+We also take the absolute value of signed DA (absolute DA) to capture the magnitude of accruals regardless of direction. All subsequent analyses are based on both types of the industry-adjusted DA estimates.
+
+```{r, echo=FALSE}
+mj_formula <- ta_scaled ~ 0 + at_lag_inv + d_cash_rev_scaled + ppe_scaled
+min_obs    <- 10
+
+a_ind <- panel_mj %>%
+  filter(
+    !is.na(sic2), !is.na(fyear),
+    !is.na(ta_scaled), !is.na(at_lag_inv),
+    !is.na(d_cash_rev_scaled), !is.na(ppe_scaled)
+  ) %>%
+  group_by(sic2, fyear) %>%
+  filter(n() >= min_obs) %>%
+  summarize(
+    n_est         = n(),
+    a_at_lag_inv  = unname(coef(lm(mj_formula, data = pick(everything())))['at_lag_inv']),
+    a_d_cash_rev  = unname(coef(lm(mj_formula, data = pick(everything())))['d_cash_rev_scaled']),
+    a_ppe_scaled  = unname(coef(lm(mj_formula, data = pick(everything())))['ppe_scaled']),
+    .groups       = 'drop'
+  )
+
+panel_ind <- panel_mj %>%
+  left_join(a_ind, by = c('sic2', 'fyear')) %>%
+  mutate(
+    na_ind     = a_at_lag_inv * at_lag_inv +
+                 a_d_cash_rev * d_cash_rev_scaled +
+                 a_ppe_scaled * ppe_scaled,
+    da_ind     = ta_scaled - na_ind,
+    abs_da_ind = abs(da_ind)
+  )
+```
+
+---
+
+## 3.4 Data overview
+
+Using our industry-specific sample panel, Table 1 shows some key summary statistics of the discretionary accruals by fiscal year.
+
+**Table 1:** Summary for annual industry-year discretionary accruals (2010--2025)
+
+```{r, echo=FALSE}
+trend_ind_by_fyear <- panel_ind %>%
+  filter(!is.na(fyear)) %>%
+  group_by(fyear) %>%
+  summarize(
+    n_obs             = n(),
+    n_da_ind          = sum(!is.na(da_ind)),
+    
+    mean_da_ind       = mean(da_ind, na.rm = TRUE),
+    sd_da_ind         = sd(da_ind, na.rm = TRUE),
+    med_da_ind        = median(da_ind, na.rm = TRUE),
+    share_pos_da_ind  = mean(da_ind > 0, na.rm = TRUE),
+    
+    mean_abs_da_ind   = mean(abs_da_ind, na.rm = TRUE),
+    med_abs_da_ind    = median(abs_da_ind, na.rm = TRUE)
+  )
+
+trend_ind_by_fyear %>%
+  kable(
+    digits = 2,
+    col.names = c(
+      'Year', 'Total', 'With DA',
+      'Mean', 'SD', 'Median', 'Share > 0',
+      'Mean', 'Median'
+    )          
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(
+    c(' ' = 1, 'No. of observations' = 2, 'Signed DA' = 4, 'Absolute DA' = 2)
+  ) %>%
+  column_spec(3, width = '1.5cm') %>%
+  column_spec(7, width = '1.75cm')
+```    
+
+**Note:** For signed DA, 'Share > 0' refers to the proportion of accruals which are positive.
+
+We draw three major takeaways from the above table:
+
+- **Small sample coverage:** Each fiscal year contains roughly 10,000 to 13,000 rows, but fewer than half of them (around 4,600 to 5,400) have valid DA estimates. This implies that our sample contains a lot of missing data, such as balance sheet or revenue figures, and lagged terms due to non-consecutive fiscal years, which reduces our estimation sample size.
+
+- **Volatility in COVID-19:** Accrual dispersion spiked and peaked in 2020 (SD = 207.73, absolute mean = 6.83, absolute median = 0.14) and remained elevated in 2021, which suggests revenue drops, rapid changes in working capital, and impairments during the pandemic before moderating in later years.
+
+- **Extreme outliers:** Signed DA medians remain close to 0 across all years without roughly half of observations positive, while absolute DA means are large multiples of their medians (for example, roughly 30 times in 2010 and nearly 49 times in 2020). This points to the existence of extreme DA values on both tails, likely due to very small lagged total assets and unusually large accrual shocks.
+
+---
+
+## 3.5 Winsorization
+
+As shown in the previous section, our DA estimates are heavily skewed by extreme values in both tails. To reduce the influence of these outliers while preserving sample coverage, we perform winsorization, that is, replacing values beyond chosen percentile cutoffs with the boundary values.
+
+To select appropriate cutoffs, we first inspect the overall distribution across our sample period. Table 2 reports the key percentiles for both signed and absolute DA from 2010 to 2025.
+
+**Table 2:** Distributional summary of industry-year discretionary accruals (2010--2025)
+
+```{r, echo=FALSE}
+probs <- c(0.01, 0.02, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.98, 0.99)
+
+sum_stats_ind <- panel_ind %>%
+  summarize(
+    across(
+      c(da_ind, abs_da_ind),
+      list(
+        n   = ~sum(!is.na(.x)),
+        min = ~min(.x, na.rm = TRUE),
+        p01 = ~quantile(.x, probs = 0.01, na.rm = TRUE, names = FALSE),
+        p02 = ~quantile(.x, probs = 0.02, na.rm = TRUE, names = FALSE),
+        p05 = ~quantile(.x, probs = 0.05, na.rm = TRUE, names = FALSE),
+        p10 = ~quantile(.x, probs = 0.10, na.rm = TRUE, names = FALSE),
+        p25 = ~quantile(.x, probs = 0.25, na.rm = TRUE, names = FALSE),
+        p50 = ~quantile(.x, probs = 0.50, na.rm = TRUE, names = FALSE),
+        p75 = ~quantile(.x, probs = 0.75, na.rm = TRUE, names = FALSE),
+        p90 = ~quantile(.x, probs = 0.90, na.rm = TRUE, names = FALSE),
+        p95 = ~quantile(.x, probs = 0.95, na.rm = TRUE, names = FALSE),
+        p98 = ~quantile(.x, probs = 0.98, na.rm = TRUE, names = FALSE),
+        p99 = ~quantile(.x, probs = 0.99, na.rm = TRUE, names = FALSE),
+        max = ~max(.x, na.rm = TRUE)
+      ),
+      .names = '{.col}__{.fn}'
+    )
+  ) %>%
+  pivot_longer(
+    everything(),
+    names_to = c('variable', 'stat'),
+    names_sep = '__',
+    values_to = 'value'
+  ) %>%
+  pivot_wider(names_from = stat, values_from = value)
+
+tbl_dist <- sum_stats_ind %>%
+  mutate(
+    variable = recode(
+      variable,
+      da_ind = 'Signed DA',
+      abs_da_ind = 'Absolute DA'
+    )
+  )
+
+tbl_low <- tbl_dist %>%
+  select(variable, n, min, p01, p02, p05, p10, p25, p50)
+
+tbl_high <- tbl_dist %>%
+  select(variable, n, p75, p90, p95, p98, p99, max)
+
+tbl_low %>%
+  kable(
+    format = 'latex',
+    digits = 2,
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = '',
+    col.names = c(
+      'Variable', '\\textit{N}', 'Min', '1st', '2nd', '5th', '10th', '25th', '50th'
+    )
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(c(' ' = 3, 'Lower percentiles' = 6)) %>%
+  column_spec(1, width = '2.5cm') %>%
+  column_spec(3, width = '1.5cm')
+
+tbl_high %>%
+  kable(
+    format = 'latex',
+    digits = 2,
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = '',
+    col.names = c(
+      'Variable', '\\textit{N}', '75th', '90th', '95th', '98th', '99th', 'Max'
+    )
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(c(' ' = 2, 'Upper percentiles' = 5, ' ' = 1)) %>%
+  column_spec(1, width = '2.5cm')
+```
+
+According to Table 2, winsorizing at the 1st and 99th percentiles provides a well-balanced cutoff. For signed DA, the minimum (-14,221.65) and maximum (3,399.19) are hundreds of times larger in magnitude than the 1st (-13.17) and 99th (8.40) percentiles. Absolute DA shows the same problem, where the maximum (14,221.65) far exceeds the 99th percentile (20.93).
+
+Narrowing this winsorization range would cap too much legitimate variation in accruals across firms and years, while widening it would let extreme tail outliers distort our sample means and regression estimates.
+
+```{r, echo=FALSE}
+winsor_1_99 <- function(x) {
+  bounds <- quantile(x, probs = c(0.01, 0.99), na.rm = TRUE, names = FALSE)
+  pmin(pmax(x, bounds[1]), bounds[2])
+}
+
+panel_ind_w <- panel_ind %>%
+  mutate(
+    da_ind_w     = winsor_1_99(da_ind),
+    abs_da_ind_w = winsor_1_99(abs_da_ind)
+  )
+```
+
+---
+
+## 3.6 Discretionary accruals versus accounting failures: Univariate relationships
+
+To examine the association between earnings management and material weakness or financial restatements, we evaluate winsorized signed and absolute DA across firm-years, with and without each indicator. For each indicator, we exclude observations with missing flag values before grouping firm-years into affected and unaffected groups.
+
+We then summarize group-level counts, means, and medians, and apply Welch's t-test and the Wilcoxon rank-sum test to evaluate univariate differences in accrual direction and magnitude between the two groups. Table 3 summarizes the results of these univariate comparisons.
+
+```{r, echo=FALSE}
+compare_by_flag <- function(data, flag_col, outcomes = c('da_ind_w', 'abs_da_ind_w')) {
+  df <- data %>%
+    filter(!is.na(.data[[flag_col]])) %>%
+    mutate(.grp = as.integer(.data[[flag_col]] == 1))
+
+  out <- lapply(outcomes, function(y) {
+    g0 <- df[[y]][df$.grp == 0]
+    g1 <- df[[y]][df$.grp == 1]
+
+    tt <- t.test(g1, g0)
+    wt <- wilcox.test(g1, g0, exact = FALSE)
+
+    data.frame(
+      outcome   = y,
+      
+      n_0       = sum(!is.na(g0)),
+      mean_0    = mean(g0, na.rm = TRUE),
+      med_0     = median(g0, na.rm = TRUE),
+      
+      n_1       = sum(!is.na(g1)),
+      mean_1    = mean(g1, na.rm = TRUE),
+      med_1     = median(g1, na.rm = TRUE),
+      
+      mean_diff = mean(g1, na.rm = TRUE) - mean(g0, na.rm = TRUE),
+      t_p       = tt$p.value,
+      
+      med_diff  = median(g1, na.rm = TRUE) - median(g0, na.rm = TRUE),
+      w_p       = wt$p.value
+    )
+  })
+  bind_rows(out)
+}
+
+mw_comp      <- compare_by_flag(panel_ind_w, 'mw')
+restate_comp <- compare_by_flag(panel_ind_w, 'restate')
+```
+
+**Table 3:** Univariate comparisons of winsorized discretionary accruals by material weakness and financial restatement status (2010--2025)
+
+```{r, echo=FALSE}
+format_p <- function(p) {
+  ifelse(is.na(p), '', ifelse(p < 0.01, '<0.01', sprintf('%.2f', p)))
+}
+
+prep_uni_kable <- function(df, panel_label) {
+  df %>%
+    mutate(
+      panel   = panel_label,
+      outcome = ifelse(outcome == 'da_ind_w', 'Signed DA', 'Absolute DA'),
+      t_p     = format_p(t_p),
+      w_p     = format_p(w_p)
+    ) %>%
+    select(
+      panel, outcome,
+      n_0, mean_0, med_0,
+      n_1, mean_1, med_1,
+      mean_diff, t_p, med_diff, w_p
+    )
+}
+
+uni_table_df <- bind_rows(
+  prep_uni_kable(mw_comp, 'Panel A: Material weakness'),
+  prep_uni_kable(restate_comp, 'Panel B: Financial restatement')
+)
+
+uni_table_df %>%
+  select(-panel) %>%
+  kable(
+    format = 'latex',
+    digits = 2,
+    booktabs = TRUE,
+    escape = FALSE,
+    col.names = c(
+      'Variable',
+      '\\textit{N}', 'Mean', 'Median',
+      '\\textit{N}', 'Mean', 'Median',
+      'Diff.', '\\textit{p}', 'Diff.', '\\textit{p}'
+    )
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(c(
+    ' ' = 1,
+    'Not found' = 3,
+    'Found' = 3,
+    'Mean diff.' = 2,
+    'Median diff.' = 2
+    )) %>%
+  pack_rows('Panel A: Material weakness', 1, 2, bold = TRUE, indent = FALSE) %>%
+  pack_rows('Panel B: Financial restatement', 3, 4, bold = TRUE, indent = FALSE) %>%
+  column_spec(1, width = '2.5cm') %>%
+  column_spec(4, width = '1.1cm') %>%
+  column_spec(7, width = '1.1cm') %>%
+  column_spec(9, width = '1cm') %>%
+  column_spec(11, width = '1cm')
+```
+
+**Note:**
+
+- DA values are winsorized at the 1st and 99th percentiles.
+- Mean difference is computed by: $\text{Mean(Found)} - \text{Mean(Not found)}$. Median difference follows the same rule.
+- *p*-value of mean difference is computed using a two-sided Welch's two-sample t-test.
+- *p*-value of median difference is approximated using a two-sided Wilcoxon rank-sum test.
+- *p*-values below 0.01 are reported as '<0.01'.
+
+Looking at Table 3, we have the following conclusions:
+
+- **Panel A** shows that firm-years with material weaknesses have substantially higher absolute DA than those without (mean difference = 1.02, *p* < 0.01; median difference = 0.11, *p* < 0.01). Meanwhile, signed DA displays significantly more negative mean and median differences (mean difference = -0.15, *p* < 0.01; median difference = -0.01, *p* < 0.01). This suggests that firms with internal control failures tend to engage in greater earnings management, especially income-decreasing adjustments.
+
+- **Panel B** shows that the differences in absolute DA between restated and non-restated firm-years are statistically insignificant (mean *p* = 0.33, median *p* = 0.42). For signed DA, only a modest difference in the median is statistically significant (*p* = 0.02; mean *p* = 0.19). This suggests that restatements alone cannot explain the level of earnings management.
+
+---
+
+## 3.7 Discretionary accruals versus accounting failures: Multivariable regression analysis
+
+To address the lack of a clear univariate relationship for restatements, we introduce some multivariable regression models including the following firm-level control variables alongside the material weakness and restatement indicators:
+
+```{r, echo=FALSE}
+var_tbl4 <- tribble(
+  ~Variable, ~Formula,
+  'Firm size', 'log(Total assets)',
+  'Financial leverage', 'Total liabilities / Total assets',
+  'Return on assets (ROA)', 'Income before extraordinary items (IB) / Lagged total assets',
+  'Scaled operating cash flow (OCF)', 'Operating activities - net cash flow (OANCF) / Lagged total assets'
+)
+  
+var_tbl4 %>%
+  kable(
+    format = 'latex',
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = ''
+  ) %>%
+  kable_styling(latex_options = 'HOLD_position')
+```
+
+We estimate three regression models separately for both winsorized signed DA and winsorized absolute DA, clustering standard errors by firm to account for correlation within firms across years:
+
+- **Model 1** examines the baseline link between DA, material weaknesses, restatements, and their interaction after adjusting for industry and year averages:
+
+$$\text{DA}_{t} = \beta_{1}\text{MW}_{t} + \beta_{2}\text{Restate}_{t} + \beta_{3}\text{(MW}_{t}\times\text{Restate}_{t}\text{)} + \alpha_\text{sic2} + \gamma_{t}$$
+
+- **Model 2** adds the four variables defined above to account for differences in firm fundamentals:
+
+$$\begin{aligned}
+\text{DA}_{t} &= \beta_{1}\text{MW}_{t} + \beta_{2}\text{Restate}_{t} + \beta_{3}(\text{MW}_{t}\times\text{Restate}_{t})  \\
+&\quad + \delta_{1}\text{Size}_{t} + \delta_{2}\text{Leverage}_{t} + \delta_{3}\text{ROA}_{t} + \delta_{4}\text{OCF}_{t} + \alpha_{\text{sic2}} + \gamma_{t}
+\end{aligned}$$
+
+- **Model 3** follows Model 2, but it swaps industry averages for individual firm baselines to show how a company's accruals shift as its own circumstances change over time:
+
+$$\begin{aligned}
+\text{DA}_{t} &= \beta_{1}\text{MW}_{t} + \beta_{2}\text{Restate}_{t} + \beta_{3}(\text{MW}_{t}\times\text{Restate}_{t}) \\
+&\quad+ \delta_{1}\text{Size}_{t} + \delta_{2}\text{Leverage}_{t} + \delta_{3}\text{ROA}_{t} + \delta_{4}\text{OCF}_{t} + \mu + \gamma_{t}
+\end{aligned}$$
+
+**Note:** In year $t$:
+
+```{r, echo=FALSE}
+var_tbl5 <- tribble(
+  ~Variable, ~Definition, ~'Code (for Tables 4a and 4b)',
+  '$\\text{DA}_{t}$', 'Signed / Absolute discretionary accruals', '\\texttt{da\\_ind\\_w} / \\texttt{abs\\_da\\_ind\\_w}',
+  '$\\beta_{1}, \\beta_{2}$, $\\beta_{3}$, $\\delta_{1}$, $\\delta_{2}$, $\\delta_{3}$, $\\delta_{4}$', 'Regression parameters', '--',
+  '$\\text{MW}_{t}$', 'Material weakness indicator (1 or 0)', '\\texttt{mw}',
+  '$\\text{Restate}_{t}$', 'Restatement indicator (1 or 0)', '\\texttt{restate}',
+  '$\\text{MW}_{t}\\times\\text{Restate}_{t}$', 'Interaction of the two indicators', '\\texttt{mw x restate}',
+  '$\\text{Size}_{t}$', 'Firm size', '\\texttt{size}',
+  '$\\text{Leverage}_{t}$', 'Financial leverage', '\\texttt{lev}',
+  '$\\text{ROA}_{t}$', 'Return on assets', '\\texttt{roa}',
+  '$\\text{OCF}_{t}$', 'Scaled OCF', '\\texttt{ocf}',
+  '$\\alpha_\\text{sic2}$', '2-digit SIC industry fixed effects', '\\texttt{sic2}',
+  '$\\gamma_{t}$', 'Fiscal year fixed effects', '\\texttt{fyear}',
+  '$\\mu$', 'Firm fixed effects', '\\texttt{gvkey}',
+)
+
+var_tbl5 %>%
+  kable(
+    format = 'latex',
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = ''
+  ) %>%
+  kable_styling(latex_options = 'HOLD_position')
+```
+
+Tables 4a and 4b summarize the results of the above regressions.
+
+**Table 4a:** Summary of three multivariable regression models for winsorized signed DA
+
+```{r, echo=FALSE}
+reg_df <- panel_ind_w %>%
+  mutate(
+    size = ifelse(at > 0, log(at), NA),
+    lev  = ifelse(at > 0, lt / at, NA),
+    roa  = ifelse(at_lag > 0, ib / at_lag, NA),
+    ocf  = ifelse(at_lag > 0, oancf / at_lag, NA)
+  )
+
+m1_sign <- feols(da_ind_w ~ mw * restate | sic2 + fyear, data = reg_df, cluster = ~gvkey, notes = FALSE)
+m2_sign <- feols(da_ind_w ~ mw * restate + size + lev + roa + ocf | sic2 + fyear, data = reg_df, cluster = ~gvkey, notes = FALSE)
+m3_sign <- feols(da_ind_w ~ mw * restate + size + lev + roa + ocf | gvkey + fyear, data = reg_df, cluster = ~gvkey, notes = FALSE)
+
+etable(m1_sign, m2_sign, m3_sign)
+```
+
+**Table 4b:** Summary of three multivariable regression models for winsorized absolute DA
+
+```{r, echo=FALSE}
+m1_abs <- feols(abs_da_ind_w ~ mw * restate | sic2 + fyear, data = reg_df, cluster = ~gvkey, notes = FALSE)
+m2_abs <- feols(abs_da_ind_w ~ mw * restate + size + lev + roa + ocf | sic2 + fyear, data = reg_df, cluster = ~gvkey, notes = FALSE)
+m3_abs <- feols(abs_da_ind_w ~ mw * restate + size + lev + roa + ocf | gvkey + fyear, data = reg_df, cluster = ~gvkey, notes = FALSE)
+
+etable(m1_abs, m2_abs, m3_abs)
+```
+
+According to the above two tables, we have the following conclusions:
+
+- **Material weaknesses are linked to larger accrual magnitudes overall, and to negative signed DA only when comparing across firms:** In all three absolute DA models, `mw` is positive and highly significant (1.065 in Model 1, 0.5210 in Model 2, and 0.2068 in Model 3), while in the signed DA models, `mw` is negative and significant in Model 1 (-0.1729) and Model 2 (-0.1292) but becomes insignificant after adding firm fixed effects (Model 3). This means that companies with internal control weaknesses tend to have greater sizes of accruals overall, where negative accruals appear mainly across firms rather than within the same firm over time.
+
+- **Restatements alone show no clear association with DA:** Across all six DA models, `restate` is small and statistically insignificant (0.0072 to 0.0082 for signed DA, -0.0277 to 0.0593 for absolute DA), suggesting that when material weaknesses, firm controls, and fixed effects are accounted for, restatement status itself does not explain DA shifts in a consistent direction or magnitude.
+
+- **Interaction effect on accrual magnitude weakens with firm controls and disappears within firms:** In the absolute DA models, `mw x restate` is negative and significant in Model 1 (-0.4979), diminishes in both magnitude and significance in Model 2 (-0.2812) after adding in firm control variables, and becomes statistically insignificant in Model 3 (-0.0778) once firm fixed effects are included.
+
+- **Control variables and model fit align with standard accrual behavior:** Adding firm-level controls helps account for cross-firm differences in financial health and operating scale, as `mw` shifts from Model 1 to Model 2, while including firm fixed effects in Model 3 raises overall $R^{2}$ (0.1596 to 0.3813 for absolute DA, 0.0616 to 0.1920 for signed DA), reflecting the critical role of persistent firm-specific characteristics in accrual patterns.
+
+---
+
+# 4. Question 2: Do analysts have difficulty forecasting the earnings of firms with material weakness / financial restatements?
+
+## 4.1 Explanation
+
+In order to find out the prediction accuracy of analysts in firms with accounting failures, we can observe the forecast errors and dispersion across consensus earnings estimates.
+
+Forecast error, or forecast overvaluation (OVER), captures the deviation of expected earnings from realized performance:
+
+$$\text{OVER} = \frac{\text{Mean forecast EPS} - \text{Actual EPS}}{|\text{Actual EPS}|}$$
+
+where a positive value indicates overly optimistic forecasts (Mean Forecast EPS > Actual EPS), and a negative value indicates pessimistic forecasts.
+
+Meanwhile, forecast dispersion (DISP) captures the disagreement and uncertainty among analysts evaluating the company:
+
+$$\text{DISP} = \frac{\text{SD of forecast EPS}}{|\text{Mean forecast EPS}|}$$
+
+where 'SD of forecast EPS' is the cross-analyst standard deviation of EPS estimates (Kim & Na, 2020).
+
+Together, greater magnitudes of forecast errors and wider dispersion around material weaknesses or financial restatements suggest lower information quality, distorted or unreliable past financial statement figures, and greater difficulty for analysts in modeling future earnings.
+
+---
+
+## 4.2 Data cleaning and merging
+
+```{r, echo=FALSE}
+ibes_raw <- read_csv('ibes_raw.csv', show_col_types = FALSE)
+msf_raw  <- read_csv('msf_raw.csv', show_col_types = FALSE)
+ccm_link <- read_csv('ccm_link.csv', show_col_types = FALSE)
+```
+
+After loading the datasets specifically used for the second-half analysis, we start with handling open-ended link end dates in the linking table and mapping each firm-year in our winsorized panel to a single valid CRSP security active at its fiscal year-end.
+
+```{r, echo=FALSE}
+ccm_clean <- ccm_link %>%
+  mutate(
+    gvkey     = str_pad(as.character(gvkey), width = 6, side = 'left', pad = '0'),
+    linkenddt = if_else(
+      is.na(linkenddt),
+      pmax(max(linkenddt, na.rm = TRUE), as.Date('2025-12-31')),
+      linkenddt
+    )
+  ) %>%
+  rename(permno = lpermno)
+
+panel_linked <- panel_ind_w %>%
+  inner_join(ccm_clean, by = 'gvkey', relationship = 'many-to-many') %>%
+  filter(
+    !is.na(datadate),
+    datadate >= coalesce(linkdt, as.Date('1900-01-01')),
+    datadate <= coalesce(linkenddt, as.Date('2099-12-31'))
+  ) %>%
+  arrange(gvkey, fyear, desc(linkdt), permno) %>%
+  group_by(gvkey, fyear) %>%
+  slice(1) %>%
+  ungroup() %>%
+  select(-linkdt, -linkenddt)
+```
+
+Next, we match monthly stock records from the CRSP Monthly Stock File to each linked firm-year by security identifier and retain the latest monthly observation occurring on or before the firm's fiscal year-end. The records are then collapsed into single firm-year observations which contain fiscal year-end stock price, return, and shares outstanding, without introducing look-ahead bias.
+
+```{r, echo=FALSE}
+msf_fy <- msf_raw %>%
+  inner_join(
+    panel_linked %>% select(gvkey, fyear, datadate, permno),
+    by = 'permno',
+    relationship = 'many-to-many'
+  ) %>%
+  filter(!is.na(date), !is.na(datadate), date <= datadate) %>%
+  arrange(gvkey, fyear, desc(date)) %>%
+  group_by(gvkey, fyear) %>%
+  slice(1) %>%
+  ungroup() %>%
+  select(
+    gvkey, fyear,
+    crsp_date = date,
+    crsp_prc = prc,
+    crsp_ret = ret,
+    crsp_shrout = shrout
+  )
+```
+
+For the I/B/E/S forecast records, we assign fiscal years using Compustat's convention, retain only the latest forecast on or before each fiscal period-end over our sample time frame (2010--2025), and collapse the data into single firm-year observations with the raw analyst forecast and actual earnings inputs needed to find forecast error and dispersion in the next section.
+
+```{r, echo=FALSE}
+ibes_fy <- ibes_raw %>%
+  mutate(
+    fyear = if_else(month(fpedats) <= 5, year(fpedats) - 1, year(fpedats))
+  ) %>%
+  filter(
+    !is.na(cusip), cusip != '',
+    !is.na(fpedats),
+    !is.na(statpers),
+    statpers <= fpedats,
+    fyear >= 2010,
+    fyear <= 2025
+  ) %>%
+  arrange(cusip, fyear, desc(statpers)) %>%
+  group_by(cusip, fyear) %>%
+  slice(1) %>%
+  ungroup() %>%
+  select(cusip, fyear, statpers, fpedats, numest, meanest, stdev, actual)
+```
+
+Finally, we merge the firm-year CRSP stock records and I/B/E/S data into our linked panel by fiscal year and their respective identifiers (Compustat firm identifier for stock records, 8-character CUSIP for I/B/E/S).
+
+```{r, echo=FALSE}
+panel_q2 <- panel_linked %>%
+  mutate(
+    fyear  = as.integer(fyear),
+    cusip8 = substr(cusip, 1, 8)
+  ) %>%
+  left_join(msf_fy, by = c('gvkey', 'fyear'), relationship = 'one-to-one') %>%
+  left_join(
+    ibes_fy %>% filter(cusip != '00000000'),
+    by = c('cusip8' = 'cusip', 'fyear'),
+    relationship = 'many-to-one'
+  )
+```
+
+---
+
+## 4.3 Calculations and data overview
+
+We now compute forecast error (OVER) and dispersion (DISP) for our sample observations using the formulas in Section 4.1. In year $t$:
+
+$$\text{OVER}_{t} = \frac{\text{Mean forecast EPS}_{t} - \text{Actual EPS}_{t}}{|\text{Actual EPS}_{t}|}$$
+
+$$\text{DISP}_{t} = \frac{\text{SD of forecast EPS}_{t}}{|\text{Mean forecast EPS}_{t}|}$$
+
+```{r, echo=FALSE}
+panel_fore <- panel_q2 %>%
+  mutate(
+    over = if_else(
+      !is.na(actual) & abs(actual) > 0 & !is.na(meanest),
+      (meanest - actual) / abs(actual), NA
+    ),
+    disp = if_else(
+      !is.na(meanest) & abs(meanest) > 0 & !is.na(stdev),
+      stdev / abs(meanest), NA
+    )
+  )
+```
+
+Table 5 shows some key summary statistics of the forecast error and dispersion by fiscal year.
+
+**Table 5:** Summary for annual industry-year forecast error and dispersion (2010--2025)
+
+```{r, echo=FALSE}
+fore_by_fyear <- panel_fore %>%
+  group_by(fyear) %>%
+  summarize(
+    n_total   = n(),
+    n_over    = sum(!is.na(over)),
+    n_disp    = sum(!is.na(disp)),
+    
+    over_mean = mean(over, na.rm = TRUE),
+    over_sd   = sd(over, na.rm = TRUE),
+    over_med  = median(over, na.rm = TRUE),
+    over_pos  = mean(over > 0, na.rm = TRUE),
+    
+    disp_mean = mean(disp, na.rm = TRUE),
+    disp_sd   = sd(disp, na.rm = TRUE),
+    disp_med  = median(disp, na.rm = TRUE),
+    
+    .groups   = "drop"
+  ) %>%
+  arrange(fyear)
+
+fore_by_fyear %>%
+  kable(
+    digits = 2,
+    col.names = c(
+      'Year', 'Total', 'With OVER', 'With DISP',
+      'Mean', 'SD', 'Median', 'Share > 0',
+      'Mean', 'SD', 'Median'
+    )          
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(
+    c(
+      ' ' = 1,
+      'No. of observations' = 3,
+      'Forecast error (OVER)' = 4,
+      'Forecast dispersion (DISP)' = 3
+    )
+  )
+```
+
+**Note:** For OVER, 'Share > 0' refers to the proportion of errors which are positive.
+
+The table highlights three main patterns across the 2010--2025 sample:
+
+- **Steadily expanding analyst coverage:** While total firm-year observations remain stable around 5,100 to 5,900, the share of companies with valid forecast error climbs from roughly 50% in 2010 (2,761 / 5,480) to about 67% in 2025 (3,432 / 5,098). Also, forecast dispersion consistently covers around 85%--90% of the OVER sample.
+
+- **Mild pessimism for the typical firm, with heavy outliers in specific periods:** Median forecast error is slightly negative in every year (-0.01 to -0.03), while the share of positive errors stays between 0.32 and 0.41, indicating that most observations on the negative side (around 60%--70%) sit just below actual EPS. Meanwhile, the mean and SD of OVER in 2017--2018 and 2024--2025 (mean: -2.46 to 0.90, SD: 44.15 to 138.48) are much larger than in other years, which suggests that a small proportion of extreme differences in forecast and actual EPS have inflated OVER.
+
+- **Elevated forecast dispersion during market stress and recent years:** Median forecast dispersion remains low and stable (0.02 to 0.03) throughout the 2010s, but then edges up 0.04 during the 2020--2021 COVID shock and again in 2024--2025 (with mean DISP peaking at 0.30 in 2020 and 0.25 in 2025), which points to greater analyst disagreement during periods of heightened uncertainty.
+
+---
+
+## 4.4 Winsorization
+
+Same as discretionary accruals, we notice outliers in forecast error and dispersion in certain years. Therefore, winsorization is recommended to reduce their influence, and we need to select some appropriate cutoffs for the overall distribution of our sample.
+
+Table 6 reports the key percentiles for both OVER and DISP from 2010 to 2025.
+
+**Table 6:** Distributional summary of industry-year forecast error and dispersion (2010--2025)
+
+```{r, echo=FALSE}
+sum_stats_fore <- panel_fore %>%
+  summarize(
+    across(
+      c(over, disp),
+      list(
+        n   = ~sum(!is.na(.x)),
+        min = ~min(.x, na.rm = TRUE),
+        p01 = ~quantile(.x, probs = 0.01, na.rm = TRUE, names = FALSE),
+        p02 = ~quantile(.x, probs = 0.02, na.rm = TRUE, names = FALSE),
+        p05 = ~quantile(.x, probs = 0.05, na.rm = TRUE, names = FALSE),
+        p10 = ~quantile(.x, probs = 0.10, na.rm = TRUE, names = FALSE),
+        p25 = ~quantile(.x, probs = 0.25, na.rm = TRUE, names = FALSE),
+        p50 = ~quantile(.x, probs = 0.50, na.rm = TRUE, names = FALSE),
+        p75 = ~quantile(.x, probs = 0.75, na.rm = TRUE, names = FALSE),
+        p90 = ~quantile(.x, probs = 0.90, na.rm = TRUE, names = FALSE),
+        p95 = ~quantile(.x, probs = 0.95, na.rm = TRUE, names = FALSE),
+        p98 = ~quantile(.x, probs = 0.98, na.rm = TRUE, names = FALSE),
+        p99 = ~quantile(.x, probs = 0.99, na.rm = TRUE, names = FALSE),
+        max = ~max(.x, na.rm = TRUE)
+      ),
+      .names = '{.col}__{.fn}'
+    )
+  ) %>%
+  pivot_longer(
+    everything(),
+    names_to = c('variable', 'stat'),
+    names_sep = '__',
+    values_to = 'value'
+  ) %>%
+  pivot_wider(names_from = stat, values_from = value)
+
+tbl_fore_dist <- sum_stats_fore %>%
+  mutate(
+    variable = recode(
+      variable,
+      over = 'Forecast error (OVER)',
+      disp = 'Forecast dispersion (DISP)'
+    )
+  )
+
+tbl_fore_low <- tbl_fore_dist %>%
+  select(variable, n, min, p01, p02, p05, p10, p25, p50)
+
+tbl_fore_high <- tbl_fore_dist %>%
+  select(variable, n, p75, p90, p95, p98, p99, max)
+
+tbl_fore_low %>%
+  kable(
+    format = 'latex',
+    digits = 2,
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = '',
+    col.names = c(
+      'Variable', '\\textit{N}', 'Min', '1st', '2nd', '5th', '10th', '25th', '50th'
+    )
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(c(' ' = 3, 'Lower percentiles' = 6)) %>%
+  column_spec(1, width = '4.5cm') %>%
+  column_spec(3, width = '1.5cm')
+
+tbl_fore_high %>%
+  kable(
+    format = 'latex',
+    digits = 2,
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = '',
+    col.names = c(
+      'Variable', '\\textit{N}', '75th', '90th', '95th', '98th', '99th', 'Max'
+    )
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(c(' ' = 2, 'Upper percentiles' = 5, ' ' = 1)) %>%
+  column_spec(1, width = '4.2cm')
+```
+
+According to Table 6, winsorizing at 1st and 99th percentiles gives a well-balanced cutoff. The minimum (-7,644.92) and maximum (3,089) of OVER are thousands of times greater in scale than the 1st (-2) and 99th (2.67) percentiles, and the maximum DISP (192) is roughly 90 times the value at the 99th percentile (2.10). Moreover, this winsorization threshold aligns with our previous treatment of discretionary accruals, restricting extreme tail distortion while preserving genuine cross-sectional and time-series variation.
+
+```{r, echo=FALSE}
+winsor_1_99 <- function(x) {
+  bounds <- quantile(x, probs = c(0.01, 0.99), na.rm = TRUE, names = FALSE)
+  pmin(pmax(x, bounds[1]), bounds[2])
+}
+
+panel_fore_w <- panel_fore %>%
+  mutate(
+    over_w = winsor_1_99(over),
+    disp_w = winsor_1_99(disp)
+  )
+```
+
+---
+
+## 4.5 Forecast outcomes versus accounting failures: Univariate relationships
+
+Now we investigate the association between forecast error, dispersion, and material weakness or financial restatements. Following the univariate framework in Section 3.6, we separate firm-years by material weakness and restatement status (excluding observations with missing flags) and compare group means and medians of winsorized OVER and DISP using Welch's two-sample t-test and the Wilcoxon rank-sum test.
+
+```{r, echo=FALSE}
+compare_fore_by_flag <- function(data, flag_col, outcomes = c('over_w', 'disp_w')) {
+  df <- data %>%
+    filter(!is.na(.data[[flag_col]])) %>%
+    mutate(.grp = as.integer(.data[[flag_col]] == 1))
+
+  out <- lapply(outcomes, function(y) {
+    g0 <- df[[y]][df$.grp == 0]
+    g1 <- df[[y]][df$.grp == 1]
+
+    tt <- t.test(g1, g0)
+    wt <- wilcox.test(g1, g0, exact = FALSE)
+
+    data.frame(
+      outcome   = y,
+
+      n_0       = sum(!is.na(g0)),
+      mean_0    = mean(g0, na.rm = TRUE),
+      med_0     = median(g0, na.rm = TRUE),
+
+      n_1       = sum(!is.na(g1)),
+      mean_1    = mean(g1, na.rm = TRUE),
+      med_1     = median(g1, na.rm = TRUE),
+
+      mean_diff = mean(g1, na.rm = TRUE) - mean(g0, na.rm = TRUE),
+      t_p       = tt$p.value,
+
+      med_diff  = median(g1, na.rm = TRUE) - median(g0, na.rm = TRUE),
+      w_p       = wt$p.value
+    )
+  })
+  bind_rows(out)
+}
+
+mw_fore_comp      <- compare_fore_by_flag(panel_fore_w, 'mw')
+restate_fore_comp <- compare_fore_by_flag(panel_fore_w, 'restate')
+```
+
+**Table 7:** Univariate comparisons of winsorized forecast error and dispersion by material weakness and financial restatement status (2010--2025)
+
+```{r, echo=FALSE}
+prep_fore_uni_kable <- function(df) {
+  df %>%
+    mutate(
+      outcome = ifelse(outcome == 'over_w', 'Forecast error (OVER)', 'Forecast dispersion (DISP)'),
+      t_p     = format_p(t_p),
+      w_p     = format_p(w_p)
+    ) %>%
+    select(
+      outcome,
+      n_0, mean_0, med_0,
+      n_1, mean_1, med_1,
+      mean_diff, t_p, med_diff, w_p
+    )
+}
+
+uni_fore_table_df <- bind_rows(
+  prep_fore_uni_kable(mw_fore_comp),
+  prep_fore_uni_kable(restate_fore_comp)
+)
+
+uni_fore_table_df %>%
+  kable(
+    format = 'latex',
+    digits = 2,
+    booktabs = TRUE,
+    escape = FALSE,
+    col.names = c(
+      'Variable',
+      '\\textit{N}', 'Mean', 'Median',
+      '\\textit{N}', 'Mean', 'Median',
+      'Diff.', '\\textit{p}', 'Diff.', '\\textit{p}'
+    )
+  ) %>%
+  kable_styling(
+    latex_options = 'HOLD_position',
+    full_width = TRUE
+  ) %>%
+  add_header_above(c(
+    ' ' = 1,
+    'Not found' = 3,
+    'Found' = 3,
+    'Mean diff.' = 2,
+    'Median diff.' = 2
+  )) %>%
+  pack_rows('Panel A: Material weakness', 1, 2, bold = TRUE, indent = FALSE) %>%
+  pack_rows('Panel B: Financial restatement', 3, 4, bold = TRUE, indent = FALSE) %>%
+  column_spec(1, width = '3cm') %>%
+  column_spec(2, width = '1cm') %>%
+  column_spec(3, width = '0.9cm') %>%  
+  column_spec(4, width = '1.1cm') %>%
+  column_spec(6, width = '0.9cm') %>%  
+  column_spec(7, width = '1.1cm') %>%
+  column_spec(9, width = '1cm') %>%
+  column_spec(11, width = '1cm')
+```
+
+**Note:**
+
+- OVER and DISP values are winsorized at the 1st and 99th percentiles.
+- Mean difference is computed by: $\text{Mean(Found)} - \text{Mean(Not found)}$. Median difference follows the same rule.
+- *p*-value of mean difference is computed using a two-sided Welch's two-sample t-test.
+- *p*-value of median difference is approximated using a two-sided Wilcoxon rank-sum test.
+- *p*-values below 0.01 are reported as '<0.01'.
+
+Table 7 leads us to the following findings:
+
+- **Panel A** shows that firm-years with material weaknesses exhibit significantly higher forecast error (mean difference = 0.08, p < 0.01; median difference = 0.02, p < 0.01) and wider forecast dispersion (mean difference = 0.10, p < 0.01; median difference = 0.03, p < 0.01) than those without. Notably, median OVER shifts from slightly negative (-0.01) to positive (0.01) and mean DISP nearly doubles (from 0.12 to 0.21), indicating that internal control weaknesses are associated with both overly optimistic consensus forecasts and greater analyst disagreement.
+
+- **Panel B** shows that restated firm-years also experience statistically significant increases in both forecast error (mean difference = 0.05, p < 0.01; median difference = 0.00, p < 0.01) and forecast dispersion (mean difference = 0.01, p < 0.01; median difference = 0.00, p < 0.01), though the magnitudes, especially for dispersion, are notably smaller than those in material weaknesses, which implies that restatements have a milder overall impact on analyst forecast error and dispersion than material weaknesses.
+
+---
+
+## 4.6 Forecast outcomes versus accounting failures: Multivariable regression analysis
+
+Although Table 7 indicates higher forecast error and dispersion for firm-years with material weaknesses or restatements, univariate comparisons do not account for differences in firm fundamentals, overlap between the two indicators, or aggregate time trends. To test whether these relationships persist after controlling for firm characteristics and fixed effects, we estimate the same three multivariable regression models as in Section 3.7 for both winsorized OVER and winsorized DISP, clustering standard errors by firm:
+
+- **Model 1** -- Baseline specification:
+
+$$\text{OVER}_{t} \ (\text{or DISP}_{t}) = \beta_{1}\text{MW}_{t} + \beta_{2}\text{Restate}_{t} + \beta_{3}\text{(MW}_{t}\times\text{Restate}_{t}\text{)} + \alpha_\text{sic2} + \gamma_{t}$$
+
+- **Model 2** -- With firm controls:
+
+$$\begin{aligned}
+\text{OVER}_{t} \ (\text{or DISP}_{t}) &= \beta_{1}\text{MW}_{t} + \beta_{2}\text{Restate}_{t} + \beta_{3}(\text{MW}_{t}\times\text{Restate}_{t}) \\
+&\quad + \delta_{1}\text{Size}_{t} + \delta_{2}\text{Leverage}_{t} + \delta_{3}\text{ROA}_{t} + \delta_{4}\text{OCF}_{t} + \alpha_{\text{sic2}} + \gamma_{t}
+\end{aligned}$$
+
+- **Model 3** -- With firm fixed effects:
+
+$$\begin{aligned}
+\text{OVER}_{t} \ (\text{or DISP}_{t}) &= \beta_{1}\text{MW}_{t} + \beta_{2}\text{Restate}_{t} + \beta_{3}(\text{MW}_{t}\times\text{Restate}_{t}) \\
+&\quad + \delta_{1}\text{Size}_{t} + \delta_{2}\text{Leverage}_{t} + \delta_{3}\text{ROA}_{t} + \delta_{4}\text{OCF}_{t} + \mu + \gamma_{t}
+\end{aligned}$$
+
+**Note:** In year $t$:
+
+```{r, echo=FALSE}
+var_tbl6 <- tribble(
+  ~Variable, ~Definition, ~'Code (for Tables 8a and 8b)',
+  '$\\text{OVER}_{t}$', 'Forecast error', '\\texttt{over\\_w}',
+  '$\\text{DISP}_{t}$', 'Forecast dispersion', '\\texttt{disp\\_w}',
+  '$\\beta_{1}, \\beta_{2}$, $\\beta_{3}$, $\\delta_{1}$, $\\delta_{2}$, $\\delta_{3}$, $\\delta_{4}$', 'Regression parameters', '--',
+  '$\\text{MW}_{t}$', 'Material weakness indicator (1 or 0)', '\\texttt{mw}',
+  '$\\text{Restate}_{t}$', 'Restatement indicator (1 or 0)', '\\texttt{restate}',
+  '$\\text{MW}_{t}\\times\\text{Restate}_{t}$', 'Interaction of the two indicators', '\\texttt{mw x restate}',
+  '$\\text{Size}_{t}$', 'Firm size', '\\texttt{size}',
+  '$\\text{Leverage}_{t}$', 'Financial leverage', '\\texttt{lev}',
+  '$\\text{ROA}_{t}$', 'Return on assets', '\\texttt{roa}',
+  '$\\text{OCF}_{t}$', 'Scaled OCF', '\\texttt{ocf}',
+  '$\\alpha_\\text{sic2}$', '2-digit SIC industry fixed effects', '\\texttt{sic2}',
+  '$\\gamma_{t}$', 'Fiscal year fixed effects', '\\texttt{fyear}',
+  '$\\mu$', 'Firm fixed effects', '\\texttt{gvkey}'
+)
+
+var_tbl6 %>%
+  kable(
+    format = 'latex',
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = ''
+  ) %>%
+  kable_styling(latex_options = 'HOLD_position')
+```
+
+Tables 8a and 8b summarize the results of the above regressions.
+
+**Table 8a:** Summary of three multivariable regression models for winsorized forecast error (OVER)
+
+```{r, echo=FALSE}
+reg_fore_df <- panel_fore_w %>%
+  mutate(
+    size = ifelse(at > 0, log(at), NA),
+    lev  = ifelse(at > 0, lt / at, NA),
+    roa  = ifelse(at_lag > 0, ib / at_lag, NA),
+    ocf  = ifelse(at_lag > 0, oancf / at_lag, NA)
+  )
+
+m1_over <- feols(over_w ~ mw * restate | sic2 + fyear, data = reg_fore_df, cluster = ~gvkey, notes = FALSE)
+m2_over <- feols(over_w ~ mw * restate + size + lev + roa + ocf | sic2 + fyear, data = reg_fore_df, cluster = ~gvkey, notes = FALSE)
+m3_over <- feols(over_w ~ mw * restate + size + lev + roa + ocf | gvkey + fyear, data = reg_fore_df, cluster = ~gvkey, notes = FALSE)
+
+etable(m1_over, m2_over, m3_over)
+```
+
+**Table 8b:** Summary of three multivariable regression models for winsorized forecast dispersion (DISP)
+
+```{r, echo=FALSE}
+m1_disp <- feols(disp_w ~ mw * restate | sic2 + fyear, data = reg_fore_df, cluster = ~gvkey, notes = FALSE)
+m2_disp <- feols(disp_w ~ mw * restate + size + lev + roa + ocf | sic2 + fyear, data = reg_fore_df, cluster = ~gvkey, notes = FALSE)
+m3_disp <- feols(disp_w ~ mw * restate + size + lev + roa + ocf | gvkey + fyear, data = reg_fore_df, cluster = ~gvkey, notes = FALSE)
+
+etable(m1_disp, m2_disp, m3_disp)
+```
+
+Based on these two tables, we can draw the following conclusions:
+
+- **Material weakness consistently drive both forecast optimism and wider dispersion:** Across all three OVER models, `mw` is positive and significant (0.0810, 0.0742, and 0.0445), showing that consensus forecasts remain above actual EPS even after adding firm controls and fixed effects. Likewise, `mw` is positive and significant across all three DISP models (0.1002, 0.0820, and 0.0237), though adding firm fixed effects reduces the effect substantially, suggesting persistent firm traits and internal control issues.
+
+- **Restatements persistently link to forecast optimism, but their dispersion link is cross-sectional:** In Table 8a, `restate` stays positive and significant at the 5% level across all three OVER models (0.0245, 0.0229, and 0.0220), which indicates that analysts consistently overestimate earnings in restated periods. Meanwhile, in Table 8b, `restate` is positive in Models 1 and 2 (0.0141 and 0.0140) but becomes insignificant (-0.0020) in Model 3 once firm fixed effects are added.
+
+- **No clear compounding effect between material weaknesses and restatements:** The interaction term `mw x restate` is statistically insignificant across all OVER specifications (0.0311, 0.0290, and 0.0221) and loses significance in DISP once firm controls and fixed effects are included (-0.0302 and -0.0084, after -0.0388 in Model 1). This points to mostly additive rather than compounding effects on forecast error and dispersion.
+
+- **Firm fundamentals and fixed effects capture major variation in forecast outcomes:** Larger firms generally show lower dispersion (`size` = -0.0148 and -0.0164) and cross-sectional forecast error (`size` = -0.0053), while higher leverage links to greater forecast optimism and dispersion across firms (`lev` = 0.0381 and 0.0187 in Model 2). Adding firm fixed effects in Model 3 raises overall $R^{2}$ sharply (from 0.0128 to 0.2063 for OVER and from 0.0522 to 0.3217 for DISP), which highlights the role of persistent firm-specific differences.
+
+---
+
+# 5. Conclusion
+
+Using a panel of US public firms from 2010 to 2025, we examined how SOX Section 404 material weaknesses in internal controls and financial restatements relate to earnings management and analyst earnings forecast accuracy. Overall, the findings indicate that material weaknesses and restatements play distinct roles in shaping financial reporting quality and information uncertainty.
+
+In the scope of earnings management, material weaknesses are consistently associated with larger accrual magnitudes (absolute DA) across industry, control and firm fixed effects specifications, as well as more negative signed DA in industry fixed-effects models. In contrast, financial restatements show no clear or consistent relationship with discretionary accruals when material weaknesses, firm fundamentals, and fixed effects are accounted for, suggesting that restatement status alone does not explain accrual manipulation.
+
+In the scope of forecast accuracy, material weaknesses are linked to both greater optimism (higher OVER) and wider analyst disagreement (higher DISP), even after controlling for firm fundamentals and fixed effects. Financial restatements remain positively associated with forecast optimism across all three OVER models, while their link to forecast dispersion appears primarily cross-sectional and disappears within companies once firm fixed effects are included.
+
+For both DA and forecast outcomes, the interaction terms between material weakness and restatements have low compounding significance, pointing to mostly additive instead of multiplicative effects.
+
+To conclude, these results suggest that weak internal controls create greater accounting distortion and uncertainty that complicate earnings forecasting, while restatements are more clearly tied to overestimated earnings than to steady changes in DA.
+
+Nonetheless, several limitations in our study raise caution, such as missing data in Compustat, I/B/E/S, and CRSP narrowing sample coverage, winsorization at the 1st and 99th percentiles leaving partial tail sensitivity despite the reduction in extreme ratio distortion, and same-year variables do not establish a strict cause-and-effect relationship. Future research could examine lead-lag dynamics around disclosure dates, distinguish restatement severity or causes (such as fraud versus clerical errors), and control for additional analyst-level factors such as coverage depth.
+
+---
+
+# References
+
+Bartov, E., Gul, F. A., \& Tsui, J. S. L. (2000). Discretionary-accruals models and audit qualifications. *Journal of Accounting and Economics*, *30*(3), 421--452. \href{https://doi.org/10.1016/S0165-4101(01)00015-5}{\uline{https://doi.org/10.1016/S0165-4101(01)00015-5}}
+
+Islam, M. (2015, March 24). Total accruals & discretionary accruals. *LinkedIn*.\newline \href{https://www.linkedin.com/pulse/total-accruals-discretionary-muhib-islam}{\uline{https://www.linkedin.com/pulse/total-accruals-discretionary-muhib-islam}}
+
+Kenton, W. (2026, April 11). *Understanding internal controls: Essentials and their importance*. Investopedia. \href{https://www.investopedia.com/terms/i/internalcontrols.asp}{\uline{https://www.investopedia.com/terms/i/internalcontrols.asp}}
+
+Kim, S., \& Na, H. (2020). Earnings information, arbitrage constraints, and the forecast dispersion anomaly. *Finance Research Letters*, *35*, Article 101311. \href{https://doi.org/10.1016/j.frl.2019.101311}{\uline{https://doi.org/10.1016/j.frl.2019.101311}}
+
+Liberto, D. (2026, May 19). *Financial restatements: What they are and why they matter*. Investopedia. \href{https://www.investopedia.com/terms/r/restatement.asp}{\uline{https://www.investopedia.com/terms/r/restatement.asp}}
+
+The Investopedia Team. (2026a, September 5). *Earnings management: Balancing financial reporting and investor trust*. Investopedia. \href{https://www.investopedia.com/ask/answers/191.asp}{\uline{https://www.investopedia.com/ask/answers/191.asp}}
+
+The Investopedia Team. (2026b, October 8). *Material weakness in finance: Impact, examples & investor confidence*. Investopedia. \href{https://www.investopedia.com/terms/m/materialweakness.asp}{\uline{https://www.investopedia.com/terms/m/materialweakness.asp}}
