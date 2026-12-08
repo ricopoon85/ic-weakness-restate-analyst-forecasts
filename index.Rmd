@@ -17,6 +17,9 @@ library(knitr)
 
 ```{=html}
 <style>
+a:link, a:visited {
+  text-decoration: underline;
+}
 @media screen {
   body {
     zoom: 0.33;
