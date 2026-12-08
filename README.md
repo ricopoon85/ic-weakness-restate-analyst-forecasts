@@ -22,4 +22,4 @@ Material weaknesses are associated with larger absolute accruals, forecast optim
 
 ## Data and reproduction
 
-The analysis uses licensed or subscription-based datasets accessed through WRDS: Compustat, Audit Analytics, I/B/E/S, and CRSP. The datasets themselves are not included in this repository. Reproducing the analysis requires authorized access to those sources, a configured WRDS connection, and the R packages referenced in the source.
+The analysis uses licensed or subscription-based datasets accessed through WRDS: Compustat, Audit Analytics, I/B/E/S, and CRSP. The datasets themselves are not included in this repository. Reproducing the analysis requires authorized access to those sources, a configured WRDS connection, and the R packages referenced in the report source.
