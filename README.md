@@ -7,6 +7,10 @@ This study examines whether internal-control material weaknesses and financial r
 1. Do firms with material weaknesses or financial restatements have higher signed or absolute discretionary accruals?
 2. Are material weaknesses and restatements associated with greater analyst forecast error or dispersion?
 
+## Data and reproduction
+
+The analysis uses licensed or subscription-based datasets accessed through WRDS: Compustat, Audit Analytics, I/B/E/S, and CRSP. The datasets themselves are not included in this repository. Reproducing the analysis requires authorized access to those sources, a configured WRDS connection, and the R packages referenced in the report source.
+
 ## Methods and findings
 
 The analysis links Compustat items, Audit Analytics internal control and restatement records, I/B/E/S analyst forecasts, and CRSP monthly stock data. It estimates discretionary accruals using the Modified Jones model and evaluates forecast error and forecast dispersion with firm- and year-level fixed-effects regressions, firm-clustered standard errors, and winsorized continuous outcomes.
@@ -19,7 +23,3 @@ Material weaknesses are associated with larger absolute accruals, forecast optim
 - [`Final_Project.Rmd`](Final_Project.Rmd): Full report source.
 - [`index.html`](index.html): HTML poster and GitHub Pages landing page.
 - [`index.Rmd`](indxe.Rmd): Poster source.
-
-## Data and reproduction
-
-The analysis uses licensed or subscription-based datasets accessed through WRDS: Compustat, Audit Analytics, I/B/E/S, and CRSP. The datasets themselves are not included in this repository. Reproducing the analysis requires authorized access to those sources, a configured WRDS connection, and the R packages referenced in the report source.
