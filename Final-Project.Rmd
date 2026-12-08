@@ -217,8 +217,6 @@ NDA represents the normal accounting adjustments driven by the company's operati
 
 There are various established models to estimate DA, such as the DeAngelo and Healy models. For this study, we adopt the Modified Jones model; compared to the Standard Jones model, it reduces measurement error associated with discretionary revenue recognition (Bartov et al., 2000).
 
----
-
 ## 3.2 Data cleaning and merging
 
 ```{r, echo=FALSE}
@@ -303,8 +301,6 @@ panel_merged <- panel_sox %>%
     n_restate = replace_na(n_restate, 0)
   )
 ```
-
----
 
 ## 3.3 Regression with Modified Jones model
 
@@ -473,8 +469,6 @@ panel_ind <- panel_mj %>%
   )
 ```
 
----
-
 ## 3.4 Data overview
 
 Using our industry-specific sample panel, Table 1 shows some key summary statistics of the discretionary accruals by fiscal year.
@@ -527,8 +521,6 @@ We draw three major takeaways from the above table:
 - **Volatility in COVID-19:** Accrual dispersion spiked and peaked in 2020 (SD = 207.73, absolute mean = 6.83, absolute median = 0.14) and remained elevated in 2021, which suggests revenue drops, rapid changes in working capital, and impairments during the pandemic before moderating in later years.
 
 - **Extreme outliers:** Signed DA medians remain close to 0 across all years without roughly half of observations positive, while absolute DA means are large multiples of their medians (for example, roughly 30 times in 2010 and nearly 49 times in 2020). This points to the existence of extreme DA values on both tails, likely due to very small lagged total assets and unusually large accrual shocks.
-
----
 
 ## 3.5 Winsorization
 
@@ -641,8 +633,6 @@ panel_ind_w <- panel_ind %>%
     abs_da_ind_w = winsor_1_99(abs_da_ind)
   )
 ```
-
----
 
 ## 3.6 Discretionary accruals versus accounting failures: Univariate relationships
 
@@ -763,8 +753,6 @@ Looking at Table 3, we have the following conclusions:
 - **Panel A** shows that firm-years with material weaknesses have substantially higher absolute DA than those without (mean difference = 1.02, *p* < 0.01; median difference = 0.11, *p* < 0.01). Meanwhile, signed DA displays significantly more negative mean and median differences (mean difference = -0.15, *p* < 0.01; median difference = -0.01, *p* < 0.01). This suggests that firms with internal control failures tend to engage in greater earnings management, especially income-decreasing adjustments.
 
 - **Panel B** shows that the differences in absolute DA between restated and non-restated firm-years are statistically insignificant (mean *p* = 0.33, median *p* = 0.42). For signed DA, only a modest difference in the median is statistically significant (*p* = 0.02; mean *p* = 0.19). This suggests that restatements alone cannot explain the level of earnings management.
-
----
 
 ## 3.7 Discretionary accruals versus accounting failures: Multivariable regression analysis
 
@@ -900,8 +888,6 @@ where 'SD of forecast EPS' is the cross-analyst standard deviation of EPS estima
 
 Together, greater magnitudes of forecast errors and wider dispersion around material weaknesses or financial restatements suggest lower information quality, distorted or unreliable past financial statement figures, and greater difficulty for analysts in modeling future earnings.
 
----
-
 ## 4.2 Data cleaning and merging
 
 ```{r, echo=FALSE}
@@ -999,8 +985,6 @@ panel_q2 <- panel_linked %>%
   )
 ```
 
----
-
 ## 4.3 Calculations and data overview
 
 We now compute forecast error (OVER) and dispersion (DISP) for our sample observations using the formulas in Section 4.1. In year $t$:
@@ -1080,8 +1064,6 @@ The table highlights three main patterns across the 2010--2025 sample:
 - **Mild pessimism for the typical firm, with heavy outliers in specific periods:** Median forecast error is slightly negative in every year (-0.01 to -0.03), while the share of positive errors stays between 0.32 and 0.41, indicating that most observations on the negative side (around 60%--70%) sit just below actual EPS. Meanwhile, the mean and SD of OVER in 2017--2018 and 2024--2025 (mean: -2.46 to 0.90, SD: 44.15 to 138.48) are much larger than in other years, which suggests that a small proportion of extreme differences in forecast and actual EPS have inflated OVER.
 
 - **Elevated forecast dispersion during market stress and recent years:** Median forecast dispersion remains low and stable (0.02 to 0.03) throughout the 2010s, but then edges up 0.04 during the 2020--2021 COVID shock and again in 2024--2025 (with mean DISP peaking at 0.30 in 2020 and 0.25 in 2025), which points to greater analyst disagreement during periods of heightened uncertainty.
-
----
 
 ## 4.4 Winsorization
 
@@ -1190,8 +1172,6 @@ panel_fore_w <- panel_fore %>%
     disp_w = winsor_1_99(disp)
   )
 ```
-
----
 
 ## 4.5 Forecast outcomes versus accounting failures: Univariate relationships
 
@@ -1307,8 +1287,6 @@ Table 7 leads us to the following findings:
 - **Panel A** shows that firm-years with material weaknesses exhibit significantly higher forecast error (mean difference = 0.08, p < 0.01; median difference = 0.02, p < 0.01) and wider forecast dispersion (mean difference = 0.10, p < 0.01; median difference = 0.03, p < 0.01) than those without. Notably, median OVER shifts from slightly negative (-0.01) to positive (0.01) and mean DISP nearly doubles (from 0.12 to 0.21), indicating that internal control weaknesses are associated with both overly optimistic consensus forecasts and greater analyst disagreement.
 
 - **Panel B** shows that restated firm-years also experience statistically significant increases in both forecast error (mean difference = 0.05, p < 0.01; median difference = 0.00, p < 0.01) and forecast dispersion (mean difference = 0.01, p < 0.01; median difference = 0.00, p < 0.01), though the magnitudes, especially for dispersion, are notably smaller than those in material weaknesses, which implies that restatements have a milder overall impact on analyst forecast error and dispersion than material weaknesses.
-
----
 
 ## 4.6 Forecast outcomes versus accounting failures: Multivariable regression analysis
 
