@@ -26,14 +26,6 @@ library(fixest)
 library(lubridate)
 ```
 
-```{=html}
-<style>
-a:link, a:visited {
-  text-decoration: underline;
-}
-</style>
-```
-
 # 1. Introduction
 
 Maintaining robust financial performance is an important task for every company, but the credibility of that performance depends heavily on the integrity of the company's financial reporting. This is why companies need an independent audit: external auditors review their financial statements to determine whether they fairly present the company's financial position to decision-makers.
