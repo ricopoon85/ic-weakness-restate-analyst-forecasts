@@ -1,6 +1,6 @@
 # Internal control weaknesses, restatements, and analyst forecasts
 
-This study examines whether internal-control material weaknesses and financial restatements are associated with earnings management and analyst forecast difficulty among US public firms from fiscal years 2010--2025.
+This study examines whether internal-control material weaknesses and financial restatements are associated with earnings management and analyst forecast difficulty among US public firms from fiscal years 2010-2025.
 
 ## Research questions
 
