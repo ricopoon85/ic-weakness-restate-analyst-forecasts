@@ -17,6 +17,9 @@ library(knitr)
 
 ```{=html}
 <style>
+a:link, a:visited {
+  text-decoration: underline;
+}
 @media screen {
   body {
     zoom: 0.33;
@@ -137,9 +140,9 @@ kable(
 
 # References
 
-- Bartov, E., Gul, F. A., & Tsui, J. S. L. (2000). Discretionary-accruals models and audit qualifications. *Journal of Accounting and Economics*, *30*(3), 421--452.<br>[https://doi.org/10.1016/S0165-4101(01)00015-5](https://doi.org/10.1016/S0165-4101(01)00015-5){target="_blank" rel="noopener noreferrer"}
+- Bartov, E., Gul, F. A., & Tsui, J. S. L. (2000). Discretionary-accruals models and audit qualifications. *Journal of Accounting and Economics*, *30*(3), 421--452.<br><https://doi.org/10.1016/S0165-4101(01)00015-5>
 
-- Kim, S., & Na, H. (2020). Earnings information, arbitrage constraints, and the forecast dispersion anomaly. *Finance Research Letters*, *35*, Article 101311.<br>[https://doi.org/10.1016/j.frl.2019.101311](https://doi.org/10.1016/j.frl.2019.101311){target="_blank" rel="noopener noreferrer"}
+- Kim, S., & Na, H. (2020). Earnings information, arbitrage constraints, and the forecast dispersion anomaly. *Finance Research Letters*, *35*, Article 101311.<br><https://doi.org/10.1016/j.frl.2019.101311>
 
 - **Other cited works:** Islam (2015); Kenton (2026); Liberto (2026); The Investopedia Team (2026a, 2026b).
 
